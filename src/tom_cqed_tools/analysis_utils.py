@@ -3421,14 +3421,23 @@ def analyze_rabi(*, filenums, modes, data_path, suffix, pi_guess=2.0, global_ove
             result = fit_rabi(t, y, pi_guess=current_pi_guess, custom_settings=current_settings)
             gbs = result.params["gbs"].value
             gbs_err = result.params["gbs"].stderr or 0.0
-            pi_time = np.pi / (2 * gbs) if gbs != 0 else np.nan
-            pi_time_err = pi_time * (gbs_err / gbs) if gbs != 0 else 0.0
+            half_period = np.pi / (2 * gbs) if gbs != 0 else np.nan
+            # NEW (Dec 2026): pi time = peak of the fitted curve nearest the half period.
+            # Half the period is only the peak when the fitted phase is 0 or pi; a
+            # distorted trace shifts the phase (cd25 00003_ge_len_rabi_iter2: half
+            # period 0.1015 us, real peak ~0.065 us). Ignores the small shift from decay.
+            phase = result.params["phase"].value
+            phase_err = result.params["phase"].stderr or 0.0
+            m = np.round(1 + phase / np.pi)
+            pi_time = (m * np.pi - phase) / (2 * gbs) if gbs != 0 else np.nan
+            pi_time_err = np.hypot(phase_err / (2 * gbs), pi_time * gbs_err / gbs) if gbs != 0 else 0.0
         except Exception as e:
             print(f"Fit failed for file {filenum}: {e}")
             result = None
-            pi_time, pi_time_err = np.nan, 0.0
+            pi_time, pi_time_err, half_period = np.nan, 0.0, np.nan
 
-        rabi_freq = 1.0 / (2.0 * pi_time) if (pi_time and not np.isnan(pi_time) and pi_time != 0) else np.nan
+        # CHANGED (Dec 2026): Rabi frequency from the half period, not from pi_time.
+        rabi_freq = 1.0 / (2.0 * half_period) if (half_period and not np.isnan(half_period) and half_period != 0) else np.nan
         results.append({
             "filenum": filenum, "mode": mode, "current": current, "flux": flux,
             "pi_time": pi_time, "pi_time_err": pi_time_err, "rabi_freq": rabi_freq,
